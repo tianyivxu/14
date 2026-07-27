@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>钥匙迷宫 · 8×10</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;}
+  :root{--bg:#14172a;--panel:#1e2238;--accent:#5ab0ff;--gold:#f5c542;--red:#e74c3c;--green:#2ecc71;}
+  html,body{height:100%;}
+  body{
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+    background:radial-gradient(ellipse at top,#1f2440,#0e1020 70%);
+    color:#e6e8f0;min-height:100%;
+    display:flex;justify-content:center;align-items:flex-start;padding:12px;
+    -webkit-tap-highlight-color:transparent;
+  }
+  #app{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:10px;}
+  #title{font-size:18px;font-weight:700;letter-spacing:1px;color:#9bb;}
+  #title b{color:var(--accent);}
+  #hud{
+    width:100%;display:flex;align-items:center;justify-content:space-between;gap:6px;
+    background:var(--panel);border:1px solid #2c3252;border-radius:10px;
+    padding:8px 12px;font-size:15px;box-shadow:0 2px 10px rgba(0,0,0,0.3);
+  }
+  #hud span{font-weight:600;white-space:nowrap;}
+  #keys{color:var(--gold);}
+  #hearts{color:#ff6b6b;letter-spacing:1px;}
+  #steps{color:#9bb;}
+  #pauseBtn{
+    background:#2c3252;color:#e6e8f0;border:1px solid #3a4170;border-radius:8px;
+    padding:5px 12px;font-size:14px;cursor:pointer;
+  }
+  #pauseBtn:hover{background:#3a4170;}
+  #pauseBtn:active{transform:translateY(1px);}
+  #game{
+    width:min(368px,94vw);aspect-ratio:8/10;height:auto;
+    border-radius:12px;background:#232838;box-shadow:0 10px 36px rgba(0,0,0,0.55);
+    touch-action:none;
+  }
+  #dpad{
+    display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px;
+  }
+  #dpad button{
+    background:var(--panel);border:1px solid #2c3252;color:#cdd;border-radius:10px;
+    font-size:18px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  }
+  #dpad button:active{background:#2c3252;transform:scale(0.95);}
+  #dpad button[data-dir="up"]{grid-column:2;grid-row:1;}
+  #dpad button[data-dir="left"]{grid-column:1;grid-row:2;}
+  #dpad button[data-dir="down"]{grid-column:2;grid-row:2;}
+  #dpad button[data-dir="right"]{grid-column:3;grid-row:2;}
+  #hint{font-size:12px;color:#778;text-align:center;line-height:1.5;}
+  #toast{
+    position:fixed;left:50%;bottom:24%;transform:translateX(-50%) translateY(10px);
+    background:rgba(20,23,42,0.92);border:1px solid #3a4170;color:#ffe;
+    padding:8px 16px;border-radius:20px;font-size:14px;
+    opacity:0;pointer-events:none;transition:opacity .25s,transform .25s;
+    z-index:50;max-width:82%;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+  #overlay{
+    position:fixed;inset:0;background:rgba(8,10,22,0.78);
+    display:flex;align-items:center;justify-content:center;z-index:100;backdrop-filter:blur(3px);
+  }
+  #overlay.hidden{display:none;}
+  #overlay-card{
+    background:linear-gradient(160deg,#262b48,#1a1e34);border:1px solid #3a4170;border-radius:16px;
+    padding:28px 26px;text-align:center;max-width:320px;box-shadow:0 20px 60px rgba(0,0,0,0.6);
+  }
+  #overlay-title{font-size:24px;margin-bottom:10px;color:#fff;}
+  #overlay-text{font-size:14px;color:#bcc;line-height:1.6;margin-bottom:20px;}
+  #overlay-btn{
+    background:linear-gradient(135deg,var(--accent),#3a7fd6);color:#fff;border:none;border-radius:10px;
+    padding:11px 26px;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 6px 18px rgba(90,176,255,0.4);
+  }
+  #overlay-btn:active{transform:translateY(1px);}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="title">钥匙迷宫 · <b>8×10</b></div>
+  <div id="hud">
+    <span id="keys">🔑 0/3</span>
+    <span id="hearts">❤️❤️❤️</span>
+    <span id="steps">👣 0</span>
+    <button id="pauseBtn">暂停</button>
+  </div>
+  <canvas id="game"></canvas>
+  <div id="dpad">
+    <button data-dir="up">▲</button>
+    <button data-dir="left">◀</button>
+    <button data-dir="down">▼</button>
+    <button data-dir="right">▶</button>
+  </div>
+  <div id="hint">滑动 / 方向键 / WASD 移动 · P 暂停 · R 重开</div>
+</div>
+<div id="toast"></div>
+<div id="overlay" class="hidden">
+  <div id="overlay-card">
+    <h2 id="overlay-title"></h2>
+    <p id="overlay-text"></p>
+    <button id="overlay-btn"></button>
+  </div>
+</div>
+<script>
+'use strict';
+// ===== 常量 =====
+const COLS = 8, ROWS = 10, CELL = 46;
+// 0=路 1=墙
+const MAZE = [
+  [0,0,0,0,0,0,0,0], // row0: S(0,0) K1(0,4)
+  [1,1,1,0,0,0,1,0],
+  [0,0,0,0,1,0,0,0], // T1(2,2)
+  [0,1,1,1,1,1,1,0],
+  [0,0,0,0,0,0,0,0], // T2(4,2)
+  [0,1,1,1,0,1,1,1], // K2(5,4)
+  [0,0,0,0,0,0,0,0],
+  [1,1,1,1,1,1,1,0],
+  [0,0,0,0,0,0,0,0], // T3(8,2) K3(8,6)
+  [0,1,1,1,1,1,1,0], // E(9,7)
+];
+const START = { r: 0, c: 0 };
+const EXIT = { r: 9, c: 7 };
+const KEYS = [ {r:0,c:4}, {r:5,c:4}, {r:8,c:6} ];
+const TRAPS = [ {r:2,c:2}, {r:4,c:2}, {r:8,c:2} ];
+const TOTAL_KEYS = 3;
+const INIT_HEARTS = 3;
+
+// ===== DOM =====
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const elKeys = document.getElementById('keys');
+const elHearts = document.getElementById('hearts');
+const elSteps = document.getElementById('steps');
+const elOverlay = document.getElementById('overlay');
+const elTitle = document.getElementById('overlay-title');
+const elText = document.getElementById('overlay-text');
+const elBtn = document.getElementById('overlay-btn');
+const elToast = document.getElementById('toast');
+const elPauseBtn = document.getElementById('pauseBtn');
+
+// ===== 状态 =====
+let state;
+function newState(){
+  return {
+    r: START.r, c: START.c,
+    fromR: START.r, fromC: START.c,
+    moveT: 1, hearts: INIT_HEARTS, keysGot: 0, steps: 0,
+    collected: new Set(), paused: false, gameOver: false, won: false,
+    face: 'down', lastMove: 0, trapFlash: 0,
+  };
+}
+
+// ===== 音频 =====
+let audioCtx = null;
+function ensureAudio(){
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state==='suspended') audioCtx.resume();
+}
+function tone(freq, dur, type='sine', vol=0.15, slideTo=null){
+  if(!audioCtx) return;
+  const t0 = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, t0);
+  if(slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t0+dur);
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(vol, t0+0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0+dur);
+  osc.connect(g).connect(audioCtx.destination);
+  osc.start(t0); osc.stop(t0+dur+0.02);
+}
+function sfxMove(){ tone(430, 0.05, 'square', 0.05); }
+function sfxBump(){ tone(150, 0.1, 'sawtooth', 0.12, 90); }
+function sfxKey(){ tone(660,0.08,'triangle',0.16); setTimeout(()=>tone(990,0.13,'triangle',0.16),70); }
+function sfxTrap(){ tone(220,0.28,'sawtooth',0.18,70); }
+function sfxWin(){ [523,659,784,1046].forEach((f,i)=>setTimeout(()=>tone(f,0.18,'triangle',0.16),i*130)); }
+function sfxLose(){ [400,300,220,160].forEach((f,i)=>setTimeout(()=>tone(f,0.2,'sawtooth',0.14),i*140)); }
+
+// ===== 移动逻辑 =====
+function tryMove(dr, dc, dir){
+  if(!state || state.paused || state.gameOver) return;
+  const now = performance.now();
+  if(now - state.lastMove < 90) return;
+  state.lastMove = now;
+  state.face = dir;
+  ensureAudio();
+  const nr = state.r + dr, nc = state.c + dc;
+  if(nr<0 || nr>=ROWS || nc<0 || nc>=COLS || MAZE[nr][nc]===1){
+    sfxBump();
+    return;
+  }
+  state.fromR = state.r; state.fromC = state.c;
+  state.r = nr; state.c = nc; state.moveT = 0; state.steps++;
+  sfxMove();
+  checkCell();
+  updateHUD();
+}
+
+function checkCell(){
+  // 钥匙
+  const ki = KEYS.findIndex(k => k.r===state.r && k.c===state.c);
+  if(ki>=0 && !state.collected.has(ki)){
+    state.collected.add(ki); state.keysGot++; sfxKey();
+    showToast('拿到钥匙！(' + state.keysGot + '/' + TOTAL_KEYS + ')');
+  }
+  // 地刺
+  const ti = TRAPS.findIndex(t => t.r===state.r && t.c===state.c);
+  if(ti>=0){
+    state.hearts--; sfxTrap(); state.trapFlash = 1;
+    updateHUD();
+    if(state.hearts <= 0){
+      state.hearts = 0; state.gameOver = true; state.won = false;
+      sfxLose(); showOverlay('lose'); return;
+    }
+    // 回出生点，钥匙保留
+    state.fromR = START.r; state.fromC = START.c;
+    state.r = START.r; state.c = START.c; state.moveT = 1;
+    showToast('踩到地刺！-1 心，回到出生点（钥匙保留）');
+    return;
+  }
+  // 出口
+  if(state.r===EXIT.r && state.c===EXIT.c){
+    if(state.keysGot >= TOTAL_KEYS){
+      state.gameOver = true; state.won = true; sfxWin(); showOverlay('win');
+    } else {
+      showToast('需要 ' + TOTAL_KEYS + ' 把钥匙（当前 ' + state.keysGot + '）');
+    }
+  }
+}
+
+function updateHUD(){
+  elKeys.textContent = '🔑 ' + state.keysGot + '/' + TOTAL_KEYS;
+  elHearts.textContent = '❤️'.repeat(state.hearts) + '🖤'.repeat(INIT_HEARTS - state.hearts);
+  elSteps.textContent = '👣 ' + state.steps;
+}
+
+// ===== 输入 =====
+function setupInput(){
+  window.addEventListener('keydown', e=>{
+    const k = e.key;
+    if(k==='p'||k==='P'||k==='Escape'){ togglePause(); e.preventDefault(); return; }
+    if(k==='r'||k==='R'){ resetGame(); e.preventDefault(); return; }
+    if(k==='ArrowUp'||k==='w'||k==='W'){ tryMove(-1,0,'up'); e.preventDefault(); }
+    else if(k==='ArrowDown'||k==='s'||k==='S'){ tryMove(1,0,'down'); e.preventDefault(); }
+    else if(k==='ArrowLeft'||k==='a'||k==='A'){ tryMove(0,-1,'left'); e.preventDefault(); }
+    else if(k==='ArrowRight'||k==='d'||k==='D'){ tryMove(0,1,'right'); e.preventDefault(); }
+  }, {passive:false});
+
+  let sx=0, sy=0;
+  canvas.addEventListener('touchstart', e=>{
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY; ensureAudio();
+  }, {passive:true});
+  canvas.addEventListener('touchend', e=>{
+    const t = e.changedTouches[0];
+    const dx = t.clientX - sx, dy = t.clientY - sy;
+    const adx = Math.abs(dx), ady = Math.abs(dy);
+    if(Math.max(adx,ady) < 18) return;
+    if(adx > ady){ if(dx>0) tryMove(0,1,'right'); else tryMove(0,-1,'left'); }
+    else { if(dy>0) tryMove(1,0,'down'); else tryMove(-1,0,'up'); }
+  }, {passive:true});
+
+  document.querySelectorAll('#dpad button').forEach(b=>{
+    b.addEventListener('click', ()=>{
+      ensureAudio();
+      const d = b.getAttribute('data-dir');
+      if(d==='up') tryMove(-1,0,'up');
+      else if(d==='down') tryMove(1,0,'down');
+      else if(d==='left') tryMove(0,-1,'left');
+      else if(d==='right') tryMove(0,1,'right');
+    });
+  });
+}
+// ===== 渲染 =====
+function easeOut(t){ return 1 - Math.pow(1-t, 3); }
+function lerp(a, b, t){ return a + (b-a)*t; }
+
+function resizeCanvas(){
+  const W = COLS*CELL, H = ROWS*CELL;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function drawMaze(){
+  for(let r=0; r<ROWS; r++){
+    for(let c=0; c<COLS; c++){
+      const x = c*CELL, y = r*CELL;
+      if(MAZE[r][c] === 1){
+        ctx.fillStyle = '#3a4063';
+        ctx.fillRect(x, y, CELL, CELL);
+        ctx.fillStyle = '#474e74';
+        ctx.fillRect(x+1, y+1, CELL-2, CELL-2);
+        ctx.strokeStyle = 'rgba(18,21,38,0.55)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y+CELL/2); ctx.lineTo(x+CELL, y+CELL/2);
+        ctx.moveTo(x+CELL/2, y); ctx.lineTo(x+CELL/2, y+CELL/2);
+        ctx.moveTo(x+CELL/4, y+CELL/2); ctx.lineTo(x+CELL/4, y+CELL);
+        ctx.moveTo(x+3*CELL/4, y+CELL/2); ctx.lineTo(x+3*CELL/4, y+CELL);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#232838';
+        ctx.fillRect(x, y, CELL, CELL);
+        ctx.strokeStyle = 'rgba(255,255,255,0.03)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x+0.5, y+0.5, CELL-1, CELL-1);
+      }
+    }
+  }
+}
+
+function drawStart(){
+  const x = START.c*CELL + CELL/2, y = START.r*CELL + CELL/2;
+  ctx.strokeStyle = 'rgba(120,200,255,0.55)';
+  ctx.lineWidth = 2;
+  ctx.setLineDash([4, 3]);
+  ctx.beginPath(); ctx.arc(x, y, CELL*0.32, 0, Math.PI*2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = 'rgba(150,210,255,0.7)';
+  ctx.font = 'bold 13px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('S', x, y);
+}
+
+function drawExit(){
+  const x = EXIT.c*CELL, y = EXIT.r*CELL;
+  const cx = x + CELL/2, cy = y + CELL/2;
+  ctx.fillStyle = '#1e6b3a';
+  ctx.fillRect(x+6, y+4, CELL-12, CELL-8);
+  ctx.fillStyle = '#2ecc71';
+  ctx.fillRect(x+8, y+6, CELL-16, CELL-12);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 11px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('出', cx, cy);
+}
+
+function drawKey(k, i){
+  if(state.collected.has(i)) return;
+  const x = k.c*CELL + CELL/2;
+  const y = k.r*CELL + CELL/2 + Math.sin(performance.now()/400 + i)*2;
+  const grd = ctx.createRadialGradient(x, y, 2, x, y, CELL*0.45);
+  grd.addColorStop(0, 'rgba(245,197,66,0.5)');
+  grd.addColorStop(1, 'rgba(245,197,66,0)');
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(x, y, CELL*0.45, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#f5c542';
+  ctx.strokeStyle = '#8a6a14';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(x-5, y, 5, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#232838';
+  ctx.beginPath(); ctx.arc(x-5, y, 2, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#f5c542';
+  ctx.fillRect(x-1, y-1.5, 9, 3);
+  ctx.fillRect(x+5, y+1, 3, 4);
+  ctx.strokeRect(x-1, y-1.5, 9, 3);
+}
+
+function drawTrap(tp){
+  const x = tp.c*CELL, y = tp.r*CELL;
+  ctx.fillStyle = '#5a2020';
+  ctx.fillRect(x+4, y+CELL-9, CELL-8, 5);
+  ctx.fillStyle = '#e74c3c';
+  ctx.strokeStyle = '#7a1a1a';
+  ctx.lineWidth = 1;
+  const spikes = 4;
+  for(let i=0; i<spikes; i++){
+    const sx = x + 7 + i*((CELL-14)/(spikes-1));
+    ctx.beginPath();
+    ctx.moveTo(sx-4, y+CELL-9);
+    ctx.lineTo(sx, y+8);
+    ctx.lineTo(sx+4, y+CELL-9);
+    ctx.closePath();
+    ctx.fill(); ctx.stroke();
+  }
+}
+
+function drawPlayer(){
+  const t = easeOut(Math.min(1, state.moveT));
+  const pr = lerp(state.fromR, state.r, t);
+  const pc = lerp(state.fromC, state.c, t);
+  const x = pc*CELL + CELL/2, y = pr*CELL + CELL/2;
+  const flash = state.trapFlash > 0;
+  const baseColor = flash ? '#ff5a5a' : '#5ab0ff';
+  const edgeColor = flash ? '#7a1a1a' : '#1e4e8a';
+  const grd = ctx.createRadialGradient(x, y, 3, x, y, CELL*0.5);
+  grd.addColorStop(0, flash ? 'rgba(255,90,90,0.5)' : 'rgba(90,176,255,0.45)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grd;
+  ctx.beginPath(); ctx.arc(x, y, CELL*0.5, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = baseColor;
+  ctx.strokeStyle = edgeColor;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(x, y, CELL*0.3, 0, Math.PI*2); ctx.fill(); ctx.stroke();
+  let ex = 0, ey = 0;
+  if(state.face==='up') ey = -3;
+  else if(state.face==='down') ey = 3;
+  else if(state.face==='left') ex = -3;
+  else if(state.face==='right') ex = 3;
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(x+ex-3, y+ey, 2.3, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+ex+3, y+ey, 2.3, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = '#1e2a3a';
+  ctx.beginPath(); ctx.arc(x+ex-3, y+ey, 1.1, 0, Math.PI*2); ctx.fill();
+  ctx.beginPath(); ctx.arc(x+ex+3, y+ey, 1.1, 0, Math.PI*2); ctx.fill();
+}
+
+function draw(){
+  ctx.clearRect(0, 0, COLS*CELL, ROWS*CELL);
+  drawMaze();
+  drawStart();
+  drawExit();
+  KEYS.forEach((k, i) => drawKey(k, i));
+  TRAPS.forEach(tp => drawTrap(tp));
+  drawPlayer();
+}
+
+// ===== UI =====
+let toastTimer = null;
+function showToast(msg){
+  elToast.textContent = msg;
+  elToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => elToast.classList.remove('show'), 1700);
+}
+
+function showOverlay(type){
+  elOverlay.classList.remove('hidden');
+  if(type==='pause'){
+    elTitle.textContent = '已暂停';
+    elText.textContent = '休息一下，准备好继续探险？';
+    elBtn.textContent = '继续游戏';
+    elBtn.dataset.act = 'resume';
+  } else if(type==='win'){
+    elTitle.textContent = '胜利逃脱！';
+    elText.textContent = '收集 ' + state.keysGot + ' 把钥匙，用时 ' + state.steps + ' 步，剩余 ' + state.hearts + ' 颗心。';
+    elBtn.textContent = '再玩一次';
+    elBtn.dataset.act = 'restart';
+  } else if(type==='lose'){
+    elTitle.textContent = '探险失败';
+    elText.textContent = '生命耗尽，被地刺送回了起点。';
+    elBtn.textContent = '重新开始';
+    elBtn.dataset.act = 'restart';
+  }
+}
+function hideOverlay(){ elOverlay.classList.add('hidden'); }
+
+function togglePause(){
+  if(!state || state.gameOver) return;
+  state.paused = !state.paused;
+  elPauseBtn.textContent = state.paused ? '继续' : '暂停';
+  if(state.paused) showOverlay('pause'); else hideOverlay();
+  ensureAudio();
+}
+
+function resetGame(){
+  state = newState();
+  elPauseBtn.textContent = '暂停';
+  hideOverlay();
+  updateHUD();
+}
+
+// ===== 循环 =====
+function loop(){
+  if(state){
+    if(!state.paused && !state.gameOver){
+      if(state.moveT < 1) state.moveT = Math.min(1, state.moveT + 0.22);
+      if(state.trapFlash > 0) state.trapFlash = Math.max(0, state.trapFlash - 0.05);
+    }
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+// ===== 初始化 =====
+function init(){
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
+  state = newState();
+  updateHUD();
+  setupInput();
+  elPauseBtn.addEventListener('click', ()=>{ ensureAudio(); togglePause(); });
+  elBtn.addEventListener('click', ()=>{
+    const act = elBtn.dataset.act;
+    if(act==='resume') togglePause();
+    else if(act==='restart') resetGame();
+  });
+  loop();
+}
+init();
+</script>
+</body>
+</html>
